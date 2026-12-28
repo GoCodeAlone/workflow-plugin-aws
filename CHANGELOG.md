@@ -22,6 +22,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `minEngineVersion` now requires workflow `0.69.1+`, matching the
   ownership-service contract.
 
+### Fixed
+
+- Require the typed IaC host conformance test to run and pass once against the requested Workflow engine version.
+
 ## [2.0.0-rc1] — 2026-05-17
 
 ### Breaking changes (workflow#699)
