@@ -89,60 +89,24 @@ func (p *AWSProvider) Initialize(ctx context.Context, config map[string]any) err
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
+	if requestsMockProvider(config) {
+		return fmt.Errorf("aws: mock provider configuration is unsupported; use test-only fixtures")
+	}
+
 	region, _ := config["region"].(string)
 	if region == "" {
 		region = "us-east-1"
 	}
-	p.region = region
 
-	if providerMode(config) == "mock" {
-		p.cfg = awssdk.Config{Region: region}
-		p.ownershipClient = nil
-		p.runnerClient = nil
-		p.runnerConfig = awsRunnerConfig{}
-		p.registerMockDrivers()
-		p.initialized = true
-		return nil
+	cred, err := awscreds.DecodeProviderCredentials(config, region)
+	if err != nil {
+		return err
 	}
-
-	cred := awscreds.CredInput{Region: region}
-	// Back-compat: top-level access_key_id / secret_access_key still honoured.
-	cred.AccessKey, _ = config["access_key_id"].(string)
-	cred.SecretKey, _ = config["secret_access_key"].(string)
-
-	// Preferred: nested `credentials:` block. Values here override the
-	// back-compat top-level keys when both are supplied.
-	if credsMap, ok := config["credentials"].(map[string]any); ok {
-		if v, _ := credsMap["type"].(string); v != "" {
-			cred.Source = v
-		}
-		if v, _ := credsMap["accessKey"].(string); v != "" {
-			cred.AccessKey = v
-		}
-		if v, _ := credsMap["secretKey"].(string); v != "" {
-			cred.SecretKey = v
-		}
-		if v, _ := credsMap["sessionToken"].(string); v != "" {
-			cred.SessionToken = v
-		}
-		if v, _ := credsMap["profile"].(string); v != "" {
-			cred.Profile = v
-		}
-		if v, _ := credsMap["roleArn"].(string); v != "" {
-			cred.RoleARN = v
-		}
-		if v, _ := credsMap["externalId"].(string); v != "" {
-			cred.ExternalID = v
-		}
-		if v, _ := credsMap["sessionName"].(string); v != "" {
-			cred.SessionName = v
-		}
-	}
-
 	cfg, err := awscreds.BuildAWSConfig(ctx, cred)
 	if err != nil {
 		return fmt.Errorf("aws: load config: %w", err)
 	}
+	p.region = region
 	p.cfg = cfg
 	p.ownershipClient = resourcegroupstaggingapi.NewFromConfig(cfg)
 
@@ -167,19 +131,21 @@ func (p *AWSProvider) Initialize(ctx context.Context, config map[string]any) err
 	return nil
 }
 
-func providerMode(config map[string]any) string {
-	if mode, _ := config["mode"].(string); mode != "" {
-		return strings.ToLower(strings.TrimSpace(mode))
+// requestsMockProvider treats every explicit historical mock selector as a
+// refusal, even when another selector would previously have shadowed it.
+func requestsMockProvider(config map[string]any) bool {
+	if mode, _ := config["mode"].(string); strings.EqualFold(strings.TrimSpace(mode), "mock") {
+		return true
 	}
 	if mock, _ := config["mock"].(bool); mock {
-		return "mock"
+		return true
 	}
 	if credsMap, ok := config["credentials"].(map[string]any); ok {
-		if mode, _ := credsMap["type"].(string); mode != "" {
-			return strings.ToLower(strings.TrimSpace(mode))
+		if source, _ := credsMap["type"].(string); strings.EqualFold(strings.TrimSpace(source), "mock") {
+			return true
 		}
 	}
-	return ""
+	return false
 }
 
 func (p *AWSProvider) registerDrivers(cfg awssdk.Config, ecsCluster, region string) {
@@ -204,13 +170,6 @@ func (p *AWSProvider) registerDrivers(cfg awssdk.Config, ecsCluster, region stri
 	}
 	for _, d := range driverList {
 		p.driverMap[d.ResourceType()] = d
-	}
-}
-
-func (p *AWSProvider) registerMockDrivers() {
-	clear(p.driverMap)
-	for _, cap := range p.Capabilities() {
-		p.driverMap[cap.ResourceType] = newMockResourceDriver(cap.ResourceType)
 	}
 }
 

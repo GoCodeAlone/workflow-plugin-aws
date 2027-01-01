@@ -14,6 +14,8 @@ import (
 
 	"github.com/GoCodeAlone/workflow/plugin/external"
 	pb "github.com/GoCodeAlone/workflow/plugin/external/proto"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // TestWorkflowHostConformance_LoadsTypedIaCPlugin validates the host/plugin
@@ -81,6 +83,45 @@ func TestWorkflowHostConformance_LoadsTypedIaCPlugin(t *testing.T) {
 	if !capabilitiesHasResource(capabilities, "infra.container_service") {
 		t.Fatalf("provider capabilities missing infra.container_service: %v",
 			capabilities.GetCapabilities())
+	}
+
+	// This is the actual ordinary plugin binary loaded through the host, not
+	// a fixture executable. No AWS credentials or API calls are appropriate.
+	driver := pb.NewResourceDriverClient(adapter.Conn())
+	for _, config := range []string{
+		`{"mode":"mock"}`, `{"mock":true}`, `{"credentials":{"type":"mock"}}`,
+	} {
+		_, initErr := required.Initialize(ctx, &pb.InitializeRequest{ConfigJson: []byte(config)})
+		requireMockRefusalStatus(t, initErr, codes.Unknown, "aws: mock provider configuration is unsupported; use test-only fixtures")
+		resourceType := "infra.container_service"
+		ref := &pb.ResourceRef{Name: "synthetic-mock-refusal", Type: resourceType}
+		const noDriver = `aws ResourceDriver: aws: no driver for resource type "infra.container_service"`
+		_, createErr := driver.Create(ctx, &pb.ResourceCreateRequest{ResourceType: resourceType, Spec: &pb.ResourceSpec{Name: ref.Name, Type: resourceType}})
+		requireMockRefusalStatus(t, createErr, codes.NotFound, noDriver)
+		_, readErr := driver.Read(ctx, &pb.ResourceReadRequest{ResourceType: resourceType, Ref: ref})
+		requireMockRefusalStatus(t, readErr, codes.NotFound, noDriver)
+		_, healthErr := driver.HealthCheck(ctx, &pb.ResourceHealthCheckRequest{ResourceType: resourceType, Ref: ref})
+		requireMockRefusalStatus(t, healthErr, codes.NotFound, noDriver)
+		_, deleteErr := driver.Delete(ctx, &pb.ResourceDeleteRequest{ResourceType: resourceType, Ref: ref})
+		requireMockRefusalStatus(t, deleteErr, codes.NotFound, noDriver)
+	}
+	// The same actual loaded connection must remain usable, not merely
+	// report transport/deadline errors after initialization refusal.
+	postName, err := required.Name(ctx, &pb.NameRequest{})
+	if err != nil || postName.GetName() != "aws" {
+		t.Fatal("ordinary host connection lost after mock refusal")
+	}
+	postCaps, err := required.Capabilities(ctx, &pb.CapabilitiesRequest{})
+	if err != nil || !capabilitiesHasResource(postCaps, "infra.container_service") {
+		t.Fatal("ordinary host capabilities lost after mock refusal")
+	}
+}
+
+func requireMockRefusalStatus(t *testing.T, err error, code codes.Code, message string) {
+	t.Helper()
+	s, ok := status.FromError(err)
+	if err == nil || !ok || s.Code() != code || s.Message() != message {
+		t.Errorf("unexpected mock refusal status: got %v want %s: %s", err, code, message)
 	}
 }
 

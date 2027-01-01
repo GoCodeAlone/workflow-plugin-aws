@@ -66,6 +66,9 @@ var newSTSClient = func(cfg aws.Config) stsAssumeRoleAPI {
 // BuildAWSConfig returns a resolved aws.Config for the given CredInput.
 // See package doc for the source-path semantics.
 func BuildAWSConfig(ctx context.Context, c CredInput) (aws.Config, error) {
+	if err := c.Validate(); err != nil {
+		return aws.Config{}, err
+	}
 	switch c.Source {
 	case "profile":
 		return loadProfile(ctx, c)

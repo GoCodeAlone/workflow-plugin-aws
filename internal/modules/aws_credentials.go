@@ -41,17 +41,12 @@ func (p *AWSCredentialsProvider) ModuleTypes() []string {
 // the user-declared source path. The field is NOT read from
 // CloudAccount.Extra (which never crosses the gRPC boundary).
 func (p *AWSCredentialsProvider) CreateModule(_, name string, config map[string]any) (sdk.ModuleInstance, error) {
-	credsMap, _ := config["credentials"].(map[string]any)
-	c := awscreds.CredInput{
-		Region:       stringField(config, "region"),
-		AccessKey:    stringField(credsMap, "accessKey"),
-		SecretKey:    stringField(credsMap, "secretKey"),
-		SessionToken: stringField(credsMap, "sessionToken"),
-		RoleARN:      stringField(credsMap, "roleArn"),
-		ExternalID:   stringField(credsMap, "externalId"),
-		Profile:      stringField(credsMap, "profile"),
-		SessionName:  stringField(credsMap, "sessionName"),
-		Source:       stringField(credsMap, "type"),
+	c, _, err := awscreds.DecodeCredentialBlock(config, stringField(config, "region"))
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Validate(); err != nil {
+		return nil, err
 	}
 	if err := credref.Register(name, c); err != nil {
 		return nil, err
@@ -67,7 +62,7 @@ type awsCredentialsInstance struct {
 	name string
 }
 
-func (m *awsCredentialsInstance) Init() error                  { return nil }
+func (m *awsCredentialsInstance) Init() error                   { return nil }
 func (m *awsCredentialsInstance) Start(_ context.Context) error { return nil }
 func (m *awsCredentialsInstance) Stop(_ context.Context) error  { return nil }
 

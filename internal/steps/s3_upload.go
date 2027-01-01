@@ -86,20 +86,16 @@ func (p *S3UploadStepProvider) CreateStep(_, name string, config map[string]any)
 // resolveCreds reads the inline `credentials:` block or `credentials_ref:`
 // and returns the awscreds.CredInput. Inline beats ref; missing ref errors.
 func resolveCreds(stepName string, config map[string]any, region string) (awscreds.CredInput, error) {
-	if credsMap, ok := config["credentials"].(map[string]any); ok && len(credsMap) > 0 {
-		return awscreds.CredInput{
-			Region:       region,
-			AccessKey:    stringField(credsMap, "accessKey"),
-			SecretKey:    stringField(credsMap, "secretKey"),
-			SessionToken: stringField(credsMap, "sessionToken"),
-			RoleARN:      stringField(credsMap, "roleArn"),
-			ExternalID:   stringField(credsMap, "externalId"),
-			Profile:      stringField(credsMap, "profile"),
-			SessionName:  stringField(credsMap, "sessionName"),
-			Source:       stringField(credsMap, "type"),
-		}, nil
+	if c, present, err := awscreds.DecodeCredentialBlock(config, region); err != nil {
+		return awscreds.CredInput{}, err
+	} else if present {
+		return c, c.Validate()
 	}
-	if ref := stringField(config, "credentials_ref"); ref != "" {
+	ref, err := awscreds.DecodeCredentialReference(config)
+	if err != nil {
+		return awscreds.CredInput{}, err
+	}
+	if ref != "" {
 		c, ok := credref.Resolve(ref)
 		if !ok {
 			return awscreds.CredInput{}, fmt.Errorf(
@@ -109,7 +105,7 @@ func resolveCreds(stepName string, config map[string]any, region string) (awscre
 		if region != "" {
 			c.Region = region
 		}
-		return c, nil
+		return c, c.Validate()
 	}
 	return awscreds.CredInput{Region: region}, nil
 }
