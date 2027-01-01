@@ -95,7 +95,7 @@ func TestAWSCredentialsProvider_CreateModule_RoleARNType(t *testing.T) {
 func TestAWSCredentialsProvider_CreateModule_DuplicateNameErrors(t *testing.T) {
 	t.Cleanup(credref.Reset)
 	p := NewAWSCredentialsProvider()
-	cfg := map[string]any{"credentials": map[string]any{"type": "static"}}
+	cfg := map[string]any{"credentials": map[string]any{"type": "static", "accessKey": "fixture-access", "secretKey": "fixture-secret"}}
 	if _, err := p.CreateModule("aws.credentials", "dup", cfg); err != nil {
 		t.Fatalf("first CreateModule: %v", err)
 	}

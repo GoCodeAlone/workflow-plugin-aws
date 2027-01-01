@@ -45,10 +45,16 @@ wfctl plugin install
 
 See [`examples/minimal/config.yaml`](examples/minimal/config.yaml).
 
-For local Workflow scenarios and conformance tests that must not contact AWS,
-set the provider module config to `mode: mock`. Mock mode registers in-memory
-drivers for the same `infra.*` resource types and skips AWS credential loading.
-It is not a production backend and state lasts only for the plugin process.
+The ordinary plugin only registers real AWS resource drivers. Historical
+`mode: mock`, `mock: true`, and `credentials.type: mock` settings are rejected.
+A rejected reinitialization does not establish a new provider scope or alter
+an already initialized real instance. Callers must honor the initialization
+error; do not use the previous instance as authority for the rejected config.
+Tests that must not contact AWS use test-only fixtures; host conformance can
+load the ordinary binary and inspect its declared capabilities without
+initializing AWS credentials. Planning a create does not create a resource;
+other planning operations may read provider state and still require the
+appropriate authorized AWS credentials.
 
 **Required environment values:**
 

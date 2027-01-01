@@ -64,20 +64,16 @@ func (p *S3StorageProvider) CreateModule(_, name string, config map[string]any) 
 // a credentials_ref to an unregistered name is a clean error.
 func resolveAWSCredentials(moduleName string, config map[string]any) (awscreds.CredInput, error) {
 	region := stringField(config, "region")
-	if credsMap, ok := config["credentials"].(map[string]any); ok && len(credsMap) > 0 {
-		return awscreds.CredInput{
-			Region:       region,
-			AccessKey:    stringField(credsMap, "accessKey"),
-			SecretKey:    stringField(credsMap, "secretKey"),
-			SessionToken: stringField(credsMap, "sessionToken"),
-			RoleARN:      stringField(credsMap, "roleArn"),
-			ExternalID:   stringField(credsMap, "externalId"),
-			Profile:      stringField(credsMap, "profile"),
-			SessionName:  stringField(credsMap, "sessionName"),
-			Source:       stringField(credsMap, "type"),
-		}, nil
+	if c, present, err := awscreds.DecodeCredentialBlock(config, region); err != nil {
+		return awscreds.CredInput{}, err
+	} else if present {
+		return c, c.Validate()
 	}
-	if ref := stringField(config, "credentials_ref"); ref != "" {
+	ref, err := awscreds.DecodeCredentialReference(config)
+	if err != nil {
+		return awscreds.CredInput{}, err
+	}
+	if ref != "" {
 		c, ok := credref.Resolve(ref)
 		if !ok {
 			return awscreds.CredInput{}, fmt.Errorf(
@@ -89,7 +85,7 @@ func resolveAWSCredentials(moduleName string, config map[string]any) (awscreds.C
 		if region != "" {
 			c.Region = region
 		}
-		return c, nil
+		return c, c.Validate()
 	}
 	// No credentials surface → default credential chain (BuildAWSConfig
 	// returns a default-chain config; honour region if set).
